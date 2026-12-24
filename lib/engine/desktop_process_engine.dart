@@ -71,7 +71,10 @@ class DesktopProcessEngine implements N2nEngine {
   int _lastRxBytes = 0;
   int? _baseTxBytes;
   int? _baseRxBytes;
-  DateTime? _lastStatsAt;
+  DateTime? _lastTxChangeAt;
+  DateTime? _lastRxChangeAt;
+  double _smoothTxRate = 0;
+  double _smoothRxRate = 0;
 
   @override
   Stream<N2nEngineState> get stateStream => _stateController.stream;
@@ -254,7 +257,10 @@ class DesktopProcessEngine implements N2nEngine {
     _lastRxBytes = 0;
     _baseTxBytes = null;
     _baseRxBytes = null;
-    _lastStatsAt = null;
+    _lastTxChangeAt = null;
+    _lastRxChangeAt = null;
+    _smoothTxRate = 0;
+    _smoothRxRate = 0;
     _netStatsReader.reset();
     _history.clear();
 
@@ -448,22 +454,55 @@ class DesktopProcessEngine implements N2nEngine {
 
   void _emitTrafficSample(int txBytes, int rxBytes) {
     final DateTime now = DateTime.now();
-    double txRate = 0;
-    double rxRate = 0;
 
-    if (_lastStatsAt != null) {
-      final double elapsedSec =
-          now.difference(_lastStatsAt!).inMilliseconds / 1000.0;
-      if (elapsedSec > 0.2) {
-        txRate = txBytes >= _lastTxBytes ? (txBytes - _lastTxBytes) / elapsedSec : 0;
-        rxRate = rxBytes >= _lastRxBytes ? (rxBytes - _lastRxBytes) / elapsedSec : 0;
+    // 针对 n2n6 管理端口量化跳变（0.1K / 0.1M），按真实跳变时间间隔计算并做轻量 EMA 平滑，
+    // 避免持续流量在两次跳变之间反复归零形成锯齿。
+    if (_lastTxChangeAt == null) {
+      _lastTxChangeAt = now;
+      _lastTxBytes = txBytes;
+    } else if (txBytes != _lastTxBytes) {
+      final double dt = now.difference(_lastTxChangeAt!).inMilliseconds / 1000.0;
+      if (dt > 0.2) {
+        final double rawTx =
+            txBytes > _lastTxBytes ? (txBytes - _lastTxBytes) / dt : 0;
+        _smoothTxRate = _smoothTxRate == 0 ? rawTx : (_smoothTxRate * 0.4 + rawTx * 0.6);
+      }
+      _lastTxBytes = txBytes;
+      _lastTxChangeAt = now;
+    } else {
+      final double idleSec =
+          now.difference(_lastTxChangeAt!).inMilliseconds / 1000.0;
+      if (idleSec >= 3.0) {
+        _smoothTxRate = idleSec >= 6.0 ? 0 : _smoothTxRate * 0.5;
       }
     }
-    _lastTxBytes = txBytes;
-    _lastRxBytes = rxBytes;
-    _lastStatsAt = now;
 
-    _history.add(TrafficPoint(txBytesPerSec: txRate, rxBytesPerSec: rxRate));
+    if (_lastRxChangeAt == null) {
+      _lastRxChangeAt = now;
+      _lastRxBytes = rxBytes;
+    } else if (rxBytes != _lastRxBytes) {
+      final double dt = now.difference(_lastRxChangeAt!).inMilliseconds / 1000.0;
+      if (dt > 0.2) {
+        final double rawRx =
+            rxBytes > _lastRxBytes ? (rxBytes - _lastRxBytes) / dt : 0;
+        _smoothRxRate = _smoothRxRate == 0 ? rawRx : (_smoothRxRate * 0.4 + rawRx * 0.6);
+      }
+      _lastRxBytes = rxBytes;
+      _lastRxChangeAt = now;
+    } else {
+      final double idleSec =
+          now.difference(_lastRxChangeAt!).inMilliseconds / 1000.0;
+      if (idleSec >= 3.0) {
+        _smoothRxRate = idleSec >= 6.0 ? 0 : _smoothRxRate * 0.5;
+      }
+    }
+
+    _history.add(
+      TrafficPoint(
+        txBytesPerSec: _smoothTxRate,
+        rxBytesPerSec: _smoothRxRate,
+      ),
+    );
     if (_history.length > _maxHistoryPoints) {
       _history.removeAt(0);
     }
@@ -473,8 +512,8 @@ class DesktopProcessEngine implements N2nEngine {
         TrafficStats(
           txBytes: txBytes,
           rxBytes: rxBytes,
-          txBytesPerSec: txRate,
-          rxBytesPerSec: rxRate,
+          txBytesPerSec: _smoothTxRate,
+          rxBytesPerSec: _smoothRxRate,
           history: List<TrafficPoint>.unmodifiable(_history),
         ),
       );

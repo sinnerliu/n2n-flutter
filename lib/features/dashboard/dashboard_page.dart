@@ -240,6 +240,7 @@ class _SpeedChartCard extends StatelessWidget {
                 LineChartData(
                   minY: 0,
                   maxY: maxY * 1.2,
+                  clipData: const FlClipData.all(),
                   titlesData: const FlTitlesData(show: false),
                   borderData: FlBorderData(show: false),
                   gridData: FlGridData(
@@ -255,6 +256,8 @@ class _SpeedChartCard extends StatelessWidget {
                     LineChartBarData(
                       spots: txSpots,
                       isCurved: true,
+                      curveSmoothness: 0.25,
+                      preventCurveOverShooting: true,
                       color: AppColors.cyan,
                       barWidth: 2,
                       dotData: const FlDotData(show: false),
@@ -266,6 +269,8 @@ class _SpeedChartCard extends StatelessWidget {
                     LineChartBarData(
                       spots: rxSpots,
                       isCurved: true,
+                      curveSmoothness: 0.25,
+                      preventCurveOverShooting: true,
                       color: AppColors.primaryBlue,
                       barWidth: 2,
                       dotData: const FlDotData(show: false),
