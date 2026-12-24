@@ -8,6 +8,7 @@ import 'features/dashboard/dashboard_page.dart';
 import 'features/devices/devices_page.dart';
 import 'features/logs/logs_page.dart';
 import 'features/profiles/profiles_page.dart';
+import 'platform/desktop_tray.dart';
 import 'providers/app_providers.dart';
 
 class N2nBoxApp extends StatelessWidget {
@@ -68,14 +69,28 @@ class _AdaptiveShell extends ConsumerStatefulWidget {
 
 class _AdaptiveShellState extends ConsumerState<_AdaptiveShell>
     with WidgetsBindingObserver {
+  DesktopTrayController? _trayController;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (isDesktopPlatform) {
+      _trayController = DesktopTrayController(
+        onBeforeExit: () async {
+          await ref.read(n2nEngineProvider).stop();
+        },
+        onVisibilityChanged: (bool visible) {
+          ref.read(n2nEngineProvider).setForeground(visible);
+        },
+      );
+      _trayController!.init();
+    }
   }
 
   @override
   void dispose() {
+    _trayController?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
