@@ -24,12 +24,12 @@ String? resolveDesktopEdgeBinary(String version) {
     final Directory exeDir = File(Platform.resolvedExecutable).parent;
     final String exeDirPath = exeDir.path.replaceAll('\\', '/');
     if (exeDirPath.endsWith('.app/Contents/MacOS')) {
-      candidates.add('${exeDir.parent.path}${sep}Resources${sep}bin${sep}$exeName');
+      candidates.add(<String>[exeDir.parent.path, 'Resources', 'bin', exeName].join(sep));
     }
   }
 
   final Directory appDir = resolvePortableAppDir();
-  candidates.add('${appDir.path}${sep}bin${sep}$exeName');
+  candidates.add('${appDir.path}${sep}bin$sep$exeName');
 
   for (final String path in candidates) {
     if (File(path).existsSync()) {
