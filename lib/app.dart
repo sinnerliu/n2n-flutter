@@ -97,7 +97,11 @@ class _AdaptiveShellState extends ConsumerState<_AdaptiveShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final bool isForeground = state == AppLifecycleState.resumed;
+    // 桌面端窗口仅失去焦点（inactive）仍保持可见，不应停止网速与设备轮询
+    final bool isForeground = isDesktopPlatform
+        ? (state == AppLifecycleState.resumed ||
+            state == AppLifecycleState.inactive)
+        : state == AppLifecycleState.resumed;
     ref.read(n2nEngineProvider).setForeground(isForeground);
   }
 

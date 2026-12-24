@@ -7,6 +7,7 @@ import '../core/models/peer_info.dart';
 import '../core/models/traffic_stats.dart';
 import '../core/parsers/mgmt_parser.dart';
 import '../core/storage/profile_store.dart';
+import '../platform/desktop_net_stats.dart';
 import 'n2n_engine.dart';
 
 /// 解析桌面端软件内置内核可执行文件路径：
@@ -57,6 +58,7 @@ class DesktopProcessEngine implements N2nEngine {
 
   static const int _maxHistoryPoints = 30;
   final List<TrafficPoint> _history = <TrafficPoint>[];
+  final DesktopNetStatsReader _netStatsReader = DesktopNetStatsReader();
 
   N2nEngineState _state = N2nEngineState.initial;
   Process? _process;
@@ -64,8 +66,11 @@ class DesktopProcessEngine implements N2nEngine {
   Timer? _pollTimer;
   bool _isForeground = true;
   bool _stopping = false;
+  bool _polling = false;
   int _lastTxBytes = 0;
   int _lastRxBytes = 0;
+  int? _baseTxBytes;
+  int? _baseRxBytes;
   DateTime? _lastStatsAt;
 
   @override
@@ -247,7 +252,10 @@ class DesktopProcessEngine implements N2nEngine {
     _activeProfile = profile;
     _lastTxBytes = 0;
     _lastRxBytes = 0;
+    _baseTxBytes = null;
+    _baseRxBytes = null;
     _lastStatsAt = null;
+    _netStatsReader.reset();
     _history.clear();
 
     final String? binPath =
@@ -363,12 +371,32 @@ class DesktopProcessEngine implements N2nEngine {
   @override
   Future<void> refreshPeers() async {
     final N2nProfile? profile = _activeProfile;
-    if (profile == null || _state.status != N2nConnectionStatus.connected) {
+    if (profile == null ||
+        _state.status != N2nConnectionStatus.connected ||
+        _polling) {
       return;
     }
+    _polling = true;
 
     RawDatagramSocket? socket;
     try {
+      // 优先使用 1 字节精度的系统虚拟网卡实时统计（Windows GetIfEntry / Linux sysfs）
+      bool updatedByOs = false;
+      final List<int>? osStats =
+          await _netStatsReader.readTxRxByIp(profile.ipv4);
+      if (osStats != null) {
+        _baseTxBytes ??= osStats[0];
+        _baseRxBytes ??= osStats[1];
+        final int sessionTx = osStats[0] >= _baseTxBytes!
+            ? osStats[0] - _baseTxBytes!
+            : osStats[0];
+        final int sessionRx = osStats[1] >= _baseRxBytes!
+            ? osStats[1] - _baseRxBytes!
+            : osStats[1];
+        _emitTrafficSample(sessionTx, sessionRx);
+        updatedByOs = true;
+      }
+
       socket = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
       final String command = profile.version == 'v2' ? '\n' : 'status\n';
       socket.send(
@@ -396,12 +424,15 @@ class DesktopProcessEngine implements N2nEngine {
         if (!_peersController.isClosed) {
           _peersController.add(parseMgmtOutput(raw, version: profile.version));
         }
-        _updateStatsFromMgmt(raw);
+        if (!updatedByOs) {
+          _updateStatsFromMgmt(raw);
+        }
       }
     } catch (e) {
       _emitLog(1, '[DesktopEngine] 管理端口(${profile.managementPort})查询失败: $e');
     } finally {
       socket?.close();
+      _polling = false;
     }
   }
 
@@ -410,8 +441,10 @@ class DesktopProcessEngine implements N2nEngine {
     if (parsed == null) {
       return;
     }
-    final int txBytes = parsed[0];
-    final int rxBytes = parsed[1];
+    _emitTrafficSample(parsed[0], parsed[1]);
+  }
+
+  void _emitTrafficSample(int txBytes, int rxBytes) {
     final DateTime now = DateTime.now();
     double txRate = 0;
     double rxRate = 0;
