@@ -119,6 +119,34 @@ jobs:
           flutter pub get
           flutter build windows --release
 
+      - name: 编译并打包双内核 (Windows x64)
+        shell: pwsh
+        run: |
+          $outDir = "build/windows/x64/runner/Release/bin"
+          New-Item -ItemType Directory -Force -Path $outDir, "third_party" | Out-Null
+
+          foreach ($item in @(
+            @{ Name = "v26"; Repo = $env:N2N_V26_REPO; Ref = $env:N2N_V26_REF },
+            @{ Name = "v2";  Repo = $env:N2N_V2_REPO;  Ref = $env:N2N_V2_REF }
+          )) {
+            $src = "third_party/$($item.Name)"
+            $bld = "third_party/build_$($item.Name)"
+            git clone --depth 1 --branch $item.Ref $item.Repo $src
+            if (Test-Path "$src/CMakeLists.txt") {
+              Write-Host "==> 使用 CMake 构建 $($item.Name) ($($item.Ref))"
+              cmake -S $src -B $bld -A x64 -DN2N_OPTION_USE_OPENSSL=OFF -DN2N_OPTION_USE_ZSTD=OFF
+              cmake --build $bld --config Release --target edge
+              $exe = Get-ChildItem -Path $bld -Recurse -Filter "edge.exe" | Select-Object -First 1
+              if ($exe) {
+                Copy-Item $exe.FullName "$outDir/edge_$($item.Name).exe" -Force
+                Write-Host "==> 已产出 $outDir/edge_$($item.Name).exe"
+              }
+            } else {
+              Write-Host "::warning::$($item.Name) 仓库未找到 CMakeLists.txt，跳过 Windows 自动编译"
+            }
+          }
+          Get-ChildItem -Path $outDir
+
       - name: 上传 Windows 产物
         uses: actions/upload-artifact@v4
         with:
@@ -160,6 +188,11 @@ jobs:
           flutter pub get
           flutter build linux --release
 
+      - name: 编译并打包双内核 (Linux x64)
+        run: |
+          chmod +x scripts/build_kernels.sh
+          bash scripts/build_kernels.sh build/linux/x64/release/bundle/bin
+
       - name: 上传 Linux 产物
         uses: actions/upload-artifact@v4
         with:
@@ -193,6 +226,11 @@ jobs:
         run: |
           flutter pub get
           flutter build macos --release
+
+      - name: 编译并打包双内核 (macOS)
+        run: |
+          chmod +x scripts/build_kernels.sh
+          bash scripts/build_kernels.sh build/macos/Build/Products/Release/n2n_flutter.app/Contents/Resources/bin
 
       - name: 上传 macOS 产物
         uses: actions/upload-artifact@v4

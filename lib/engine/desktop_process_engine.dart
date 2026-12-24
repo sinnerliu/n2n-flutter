@@ -6,10 +6,41 @@ import '../core/models/n2n_profile.dart';
 import '../core/models/peer_info.dart';
 import '../core/models/traffic_stats.dart';
 import '../core/parsers/mgmt_parser.dart';
+import '../core/storage/profile_store.dart';
 import 'n2n_engine.dart';
 
-/// 阶段 2 桌面端真实内核引擎骨架（Windows / macOS / Linux）
-/// 后续通过 GitHub Actions 编译的 edge_v26 / edge_v2 可执行文件接入。
+/// 解析桌面端软件内置内核可执行文件路径：
+/// - Windows: `<appDir>/bin/edge_<version>.exe`
+/// - Linux: `<appDir>/bin/edge_<version>`
+/// - macOS: 优先 `.app/Contents/Resources/bin/edge_<version>`，其次 `<appDir>/bin/edge_<version>`
+String? resolveDesktopEdgeBinary(String version) {
+  final String normalized = version == 'v2' ? 'v2' : 'v26';
+  final String exeName =
+      Platform.isWindows ? 'edge_$normalized.exe' : 'edge_$normalized';
+  final String sep = Platform.pathSeparator;
+  final List<String> candidates = <String>[];
+
+  if (Platform.isMacOS) {
+    final Directory exeDir = File(Platform.resolvedExecutable).parent;
+    final String exeDirPath = exeDir.path.replaceAll('\\', '/');
+    if (exeDirPath.endsWith('.app/Contents/MacOS')) {
+      candidates.add('${exeDir.parent.path}${sep}Resources${sep}bin${sep}$exeName');
+    }
+  }
+
+  final Directory appDir = resolvePortableAppDir();
+  candidates.add('${appDir.path}${sep}bin${sep}$exeName');
+
+  for (final String path in candidates) {
+    if (File(path).existsSync()) {
+      return path;
+    }
+  }
+  return null;
+}
+
+/// 阶段 2 桌面端真实内核引擎（Windows / macOS / Linux）
+/// 直接驱动随包分发的 `edge_v26` / `edge_v2` 子进程，并通过本地 UDP 管理端口查询状态与设备列表。
 class DesktopProcessEngine implements N2nEngine {
   DesktopProcessEngine({this.binaryResolver});
 
@@ -24,9 +55,18 @@ class DesktopProcessEngine implements N2nEngine {
   final StreamController<ParsedMgmtInfo> _peersController =
       StreamController<ParsedMgmtInfo>.broadcast();
 
+  static const int _maxHistoryPoints = 30;
+  final List<TrafficPoint> _history = <TrafficPoint>[];
+
   N2nEngineState _state = N2nEngineState.initial;
   Process? _process;
   N2nProfile? _activeProfile;
+  Timer? _pollTimer;
+  bool _isForeground = true;
+  bool _stopping = false;
+  int _lastTxBytes = 0;
+  int _lastRxBytes = 0;
+  DateTime? _lastStatsAt;
 
   @override
   Stream<N2nEngineState> get stateStream => _stateController.stream;
@@ -43,7 +83,22 @@ class DesktopProcessEngine implements N2nEngine {
   @override
   N2nEngineState get currentState => _state;
 
-  /// 根据配置生成 edge 启动参数（兼容 v26 与 v2）
+  void _emitState(N2nEngineState next) {
+    _state = next;
+    if (!_stateController.isClosed) {
+      _stateController.add(next);
+    }
+  }
+
+  void _emitLog(int level, String message) {
+    if (!_logController.isClosed) {
+      _logController.add(
+        LogEntry(timestamp: DateTime.now(), level: level, message: message),
+      );
+    }
+  }
+
+  /// 根据配置生成与真实 `n2n6 (v26)` / `cnn2n (v2)` 完全一致的启动参数
   List<String> buildEdgeArgs(N2nProfile profile) {
     final List<String> args = <String>[
       '-f',
@@ -51,10 +106,6 @@ class DesktopProcessEngine implements N2nEngine {
       profile.community,
       '-l',
       profile.supernode,
-      '-M',
-      profile.mtu.toString(),
-      '-t',
-      profile.managementPort.toString(),
     ];
 
     if (profile.supernode2.trim().isNotEmpty) {
@@ -65,14 +116,15 @@ class DesktopProcessEngine implements N2nEngine {
     }
     final CipherOption cipher = getCipherOption(profile.cipher);
     args.add(cipher.flag);
-    if (profile.ipv4Cidr.isNotEmpty) {
-      args.addAll(<String>['-a', profile.ipv4Cidr]);
+
+    if (profile.localPort > 0) {
+      args.addAll(<String>['-p', profile.localPort.toString()]);
     }
     if (profile.mac.trim().isNotEmpty) {
       args.addAll(<String>['-m', profile.mac.trim()]);
     }
-    if (profile.localPort > 0) {
-      args.addAll(<String>['-p', profile.localPort.toString()]);
+    if (profile.mtu > 0) {
+      args.addAll(<String>['-M', profile.mtu.toString()]);
     }
     if (profile.enableRouting) {
       args.add('-r');
@@ -80,7 +132,27 @@ class DesktopProcessEngine implements N2nEngine {
     if (profile.enableMulticast) {
       args.add('-E');
     }
+
     if (profile.version == 'v2') {
+      // cnn2n v2.8.2：静态 IPv4 使用 -a static:<ip> -s <netmask>
+      final String ipRaw = profile.ipv4.trim();
+      if (ipRaw.isNotEmpty) {
+        if (ipRaw == 'dhcp') {
+          args.addAll(<String>['-a', 'dhcp:0.0.0.0']);
+        } else {
+          final String ipOnly = ipRaw.contains('/') ? ipRaw.split('/').first : ipRaw;
+          String mask = profile.netmask.trim().isEmpty
+              ? '255.255.255.0'
+              : profile.netmask.trim();
+          if (ipRaw.contains('/')) {
+            final int? plen = int.tryParse(ipRaw.split('/').last.trim());
+            if (plen != null && plen >= 0 && plen <= 32) {
+              mask = prefixToNetmask(plen);
+            }
+          }
+          args.addAll(<String>['-a', 'static:$ipOnly', '-s', mask]);
+        }
+      }
       if (profile.headerEncryption) {
         args.add('-H');
       }
@@ -88,13 +160,18 @@ class DesktopProcessEngine implements N2nEngine {
         args.add('-z1');
       }
     } else {
-      if (profile.ipv6.trim().isNotEmpty) {
-        args.addAll(<String>['-y', profile.ipv6.trim()]);
-      }
+      // n2n6 v2.3_7.8：已移除 -y；静态 IPv4 不得带 static: 前缀（含 ':' 会被识别为 IPv6）
       if (profile.ipFamily == 4) {
         args.add('-4');
       } else if (profile.ipFamily == 6) {
         args.add('-6');
+      }
+      final String ipRaw = profile.ipv4.trim();
+      if (ipRaw.isNotEmpty && ipRaw != 'dhcp') {
+        args.addAll(<String>['-a', profile.ipv4Cidr]);
+      }
+      if (profile.ipv6.trim().isNotEmpty) {
+        args.addAll(<String>['-a', profile.ipv6.trim()]);
       }
       if (profile.token.trim().isNotEmpty) {
         args.addAll(<String>['-T', profile.token.trim()]);
@@ -105,104 +182,234 @@ class DesktopProcessEngine implements N2nEngine {
       if (profile.enableGamingMode) {
         args.add('-G');
       }
-      args.addAll(<String>['-Z', profile.relayStance.toString()]);
+      if (profile.relayStance >= 0 &&
+          profile.relayStance <= 3 &&
+          profile.relayStance != 1) {
+        args.addAll(<String>['-Z', profile.relayStance.toString()]);
+      }
     }
+
     return args;
+  }
+
+  /// 解析管理端口 `Tx/rx:` 统计行（示例：`Tx/rx: 1234/5678`）
+  static List<int>? parseTxRxBytes(String raw) {
+    final RegExp re = RegExp(r'Tx/rx:\s*(\d+)\s*/\s*(\d+)', caseSensitive: false);
+    final Match? m = re.firstMatch(raw);
+    if (m == null) {
+      return null;
+    }
+    final int? tx = int.tryParse(m.group(1) ?? '');
+    final int? rx = int.tryParse(m.group(2) ?? '');
+    if (tx == null || rx == null) {
+      return null;
+    }
+    return <int>[tx, rx];
   }
 
   @override
   Future<void> start(N2nProfile profile) async {
+    if (_state.isRunning) {
+      await stop();
+    }
+    _stopping = false;
     _activeProfile = profile;
-    final String? binPath = binaryResolver?.call(profile.version);
+    _lastTxBytes = 0;
+    _lastRxBytes = 0;
+    _lastStatsAt = null;
+    _history.clear();
+
+    final String? binPath =
+        (binaryResolver ?? resolveDesktopEdgeBinary)(profile.version);
     if (binPath == null || !File(binPath).existsSync()) {
-      _state = N2nEngineState(
-        status: N2nConnectionStatus.error,
-        detail: '未找到 ${profile.version} 内核二进制文件',
-      );
-      _stateController.add(_state);
-      _logController.add(
-        LogEntry(
-          timestamp: DateTime.now(),
-          level: 0,
-          message: '[DesktopEngine] 未找到 ${profile.version} 内核二进制文件，请先完成阶段 2 原生构建。',
+      _emitState(
+        N2nEngineState(
+          status: N2nConnectionStatus.error,
+          detail: '未找到 ${profile.version} 内核文件',
         ),
+      );
+      _emitLog(
+        0,
+        '[DesktopEngine] 未找到 ${profile.version} 内核可执行文件（bin/edge_${profile.version}）。',
       );
       return;
     }
 
-    _state = const N2nEngineState(status: N2nConnectionStatus.connecting);
-    _stateController.add(_state);
-    _process = await Process.start(binPath, buildEdgeArgs(profile));
-    _process!.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen((String line) {
-      _logController.add(
-        LogEntry(timestamp: DateTime.now(), level: 2, message: line),
-      );
-    });
-    _process!.stderr
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen((String line) {
-      _logController.add(
-        LogEntry(timestamp: DateTime.now(), level: 1, message: line),
-      );
-    });
-
-    _state = N2nEngineState(
-      status: N2nConnectionStatus.connected,
-      detail: profile.supernode,
-      connectedAt: DateTime.now(),
+    final List<String> args = buildEdgeArgs(profile);
+    _emitState(
+      const N2nEngineState(
+        status: N2nConnectionStatus.connecting,
+        detail: '正在启动 edge 进程...',
+      ),
     );
-    _stateController.add(_state);
+    _emitLog(2, '[DesktopEngine] 启动内核: $binPath ${args.join(' ')}');
+
+    try {
+      final Process proc = await Process.start(binPath, args);
+      _process = proc;
+
+      proc.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((String line) => _emitLog(2, line));
+      proc.stderr
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((String line) => _emitLog(1, line));
+
+      proc.exitCode.then((int code) {
+        if (_stopping) {
+          return;
+        }
+        _pollTimer?.cancel();
+        _pollTimer = null;
+        _process = null;
+        _emitLog(
+          code == 0 ? 2 : 0,
+          '[DesktopEngine] edge 进程已退出，退出码=$code',
+        );
+        _emitState(
+          code == 0
+              ? N2nEngineState.initial
+              : N2nEngineState(
+                  status: N2nConnectionStatus.error,
+                  detail: 'edge 退出码: $code',
+                ),
+        );
+        if (!_statsController.isClosed) {
+          _statsController.add(TrafficStats.zero);
+        }
+        if (!_peersController.isClosed) {
+          _peersController.add(ParsedMgmtInfo.empty);
+        }
+      });
+
+      _emitState(
+        N2nEngineState(
+          status: N2nConnectionStatus.connected,
+          detail: profile.supernode,
+          connectedAt: DateTime.now(),
+        ),
+      );
+      _restartPollTimer();
+      await refreshPeers();
+    } catch (e) {
+      _emitLog(0, '[DesktopEngine] 启动失败（请检查虚拟网卡驱动或权限）: $e');
+      _emitState(
+        N2nEngineState(
+          status: N2nConnectionStatus.error,
+          detail: '启动失败: $e',
+        ),
+      );
+    }
   }
 
   @override
   Future<void> stop() async {
-    _process?.kill();
-    _process = null;
-    _state = N2nEngineState.initial;
-    _stateController.add(_state);
+    _stopping = true;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    if (_process != null) {
+      _emitState(
+        const N2nEngineState(
+          status: N2nConnectionStatus.disconnecting,
+          detail: '正在停止 edge 进程...',
+        ),
+      );
+      _process?.kill();
+      _process = null;
+      _emitLog(2, '[DesktopEngine] 已停止 edge 进程');
+    }
+    _emitState(N2nEngineState.initial);
+    if (!_statsController.isClosed) {
+      _statsController.add(TrafficStats.zero);
+    }
+    if (!_peersController.isClosed) {
+      _peersController.add(ParsedMgmtInfo.empty);
+    }
   }
 
   @override
   Future<void> refreshPeers() async {
     final N2nProfile? profile = _activeProfile;
-    if (profile == null) {
+    if (profile == null || _state.status != N2nConnectionStatus.connected) {
       return;
     }
+
+    RawDatagramSocket? socket;
     try {
-      final RawDatagramSocket socket =
-          await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+      socket = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final String command = profile.version == 'v2' ? '\n' : 'status\n';
       socket.send(
-        utf8.encode('r\n'),
+        utf8.encode(command),
         InternetAddress.loopbackIPv4,
         profile.managementPort,
       );
-      final Completer<String> completer = Completer<String>();
+
       final StringBuffer buffer = StringBuffer();
-      socket.listen((RawSocketEvent event) {
-        if (event == RawSocketEvent.read) {
-          final Datagram? datagram = socket.receive();
-          if (datagram != null) {
-            buffer.write(utf8.decode(datagram.data, allowMalformed: true));
+      final StreamSubscription<RawSocketEvent> sub = socket.listen(
+        (RawSocketEvent event) {
+          if (event == RawSocketEvent.read) {
+            final Datagram? datagram = socket?.receive();
+            if (datagram != null) {
+              buffer.write(utf8.decode(datagram.data, allowMalformed: true));
+            }
           }
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+      await sub.cancel();
+
+      final String raw = buffer.toString();
+      if (raw.trim().isNotEmpty) {
+        if (!_peersController.isClosed) {
+          _peersController.add(parseMgmtOutput(raw, version: profile.version));
         }
-      });
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      socket.close();
-      if (!completer.isCompleted) {
-        completer.complete(buffer.toString());
+        _updateStatsFromMgmt(raw);
       }
-      final String raw = await completer.future;
-      _peersController.add(parseMgmtOutput(raw, version: profile.version));
     } catch (e) {
-      _logController.add(
-        LogEntry(
-          timestamp: DateTime.now(),
-          level: 1,
-          message: '[DesktopEngine] 管理端口查询失败: $e',
+      _emitLog(1, '[DesktopEngine] 管理端口(${profile.managementPort})查询失败: $e');
+    } finally {
+      socket?.close();
+    }
+  }
+
+  void _updateStatsFromMgmt(String raw) {
+    final List<int>? parsed = parseTxRxBytes(raw);
+    if (parsed == null) {
+      return;
+    }
+    final int txBytes = parsed[0];
+    final int rxBytes = parsed[1];
+    final DateTime now = DateTime.now();
+    double txRate = 0;
+    double rxRate = 0;
+
+    if (_lastStatsAt != null) {
+      final double elapsedSec =
+          now.difference(_lastStatsAt!).inMilliseconds / 1000.0;
+      if (elapsedSec > 0.2) {
+        txRate = txBytes >= _lastTxBytes ? (txBytes - _lastTxBytes) / elapsedSec : 0;
+        rxRate = rxBytes >= _lastRxBytes ? (rxBytes - _lastRxBytes) / elapsedSec : 0;
+      }
+    }
+    _lastTxBytes = txBytes;
+    _lastRxBytes = rxBytes;
+    _lastStatsAt = now;
+
+    _history.add(TrafficPoint(txBytesPerSec: txRate, rxBytesPerSec: rxRate));
+    if (_history.length > _maxHistoryPoints) {
+      _history.removeAt(0);
+    }
+
+    if (!_statsController.isClosed) {
+      _statsController.add(
+        TrafficStats(
+          txBytes: txBytes,
+          rxBytes: rxBytes,
+          txBytesPerSec: txRate,
+          rxBytesPerSec: rxRate,
+          history: List<TrafficPoint>.unmodifiable(_history),
         ),
       );
     }
@@ -210,11 +417,26 @@ class DesktopProcessEngine implements N2nEngine {
 
   @override
   void setForeground(bool isForeground) {
-    // 阶段 2 接入周期性轮询后在此控制启停
+    _isForeground = isForeground;
+    if (_state.status == N2nConnectionStatus.connected) {
+      _restartPollTimer();
+    }
+  }
+
+  void _restartPollTimer() {
+    _pollTimer?.cancel();
+    if (!_isForeground) {
+      return;
+    }
+    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      refreshPeers();
+    });
   }
 
   @override
   void dispose() {
+    _stopping = true;
+    _pollTimer?.cancel();
     _process?.kill();
     _stateController.close();
     _logController.close();

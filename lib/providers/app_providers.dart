@@ -6,12 +6,20 @@ import '../core/models/n2n_profile.dart';
 import '../core/models/peer_info.dart';
 import '../core/models/traffic_stats.dart';
 import '../core/storage/profile_store.dart';
+import '../engine/desktop_process_engine.dart';
 import '../engine/mock_n2n_engine.dart';
 import '../engine/n2n_engine.dart';
+import '../platform/desktop_tray.dart';
 
-/// 引擎 Provider（阶段 1 默认注入 MockN2nEngine）
+/// 引擎 Provider：
+/// 桌面端若检测到内置 `bin/edge_v26` 或 `bin/edge_v2` 二进制则自动启用真实内核引擎；
+/// 否则平滑回退到 MockN2nEngine 方便界面联调与预览。
 final Provider<N2nEngine> n2nEngineProvider = Provider<N2nEngine>((Ref ref) {
-  final N2nEngine engine = MockN2nEngine();
+  final bool hasDesktopBinary = isDesktopPlatform &&
+      (resolveDesktopEdgeBinary('v26') != null ||
+          resolveDesktopEdgeBinary('v2') != null);
+  final N2nEngine engine =
+      hasDesktopBinary ? DesktopProcessEngine() : MockN2nEngine();
   ref.onDispose(engine.dispose);
   return engine;
 });
