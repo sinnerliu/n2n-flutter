@@ -152,6 +152,8 @@ jobs:
             cp -r /tmp/n2n_tpl/linux ./linux
             rm -rf /tmp/n2n_tpl
           fi
+          # tray_manager 0.2.3 在新版 libayatana-appindicator3 下存在 deprecated 告警
+          sed -i 's/-Wall -Werror/-Wall -Werror -Wno-deprecated-declarations/g' linux/CMakeLists.txt
 
       - name: 安装依赖并构建 Linux
         run: |
