@@ -116,7 +116,7 @@ class _AdaptiveShellState extends ConsumerState<_AdaptiveShell>
         engineStateAsync.valueOrNull ?? N2nEngineState.initial;
     final ProfilesState profilesState = ref.watch(profilesProvider);
 
-    final List<Widget> pages = const <Widget>[
+    const List<Widget> pages = <Widget>[
       DashboardPage(),
       DevicesPage(),
       LogsPage(),
