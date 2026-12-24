@@ -17,7 +17,7 @@ if(EXISTS "${N2N_V26_SRC}/src/edge.c")
     set(N2N26_SOURCES "")
     foreach(f ${N2N26_ALL_C})
         get_filename_component(fname "${f}" NAME)
-        if(NOT fname MATCHES "^(tuntap_|supernode|benchmark|example_|n2n_win32|win)")
+        if(NOT fname MATCHES "^(tuntap_|sn\\.c$|supernode|benchmark|example_|n2n_win32|win)")
             list(APPEND N2N26_SOURCES "${f}")
         endif()
     endforeach()
@@ -59,7 +59,7 @@ if(EXISTS "${N2N_V2_SRC}/src/edge.c")
     set(N2N2_SOURCES "")
     foreach(f ${N2N2_ALL_C})
         get_filename_component(fname "${f}" NAME)
-        if(NOT fname MATCHES "^(tuntap_|supernode|benchmark|example_|edge_utils_win32|win|sn_)")
+        if(NOT fname MATCHES "^(tuntap_|sn\\.c$|sn_|supernode|benchmark|example_|edge_utils_win32|win)")
             list(APPEND N2N2_SOURCES "${f}")
         endif()
     endforeach()
@@ -76,7 +76,6 @@ if(EXISTS "${N2N_V2_SRC}/src/edge.c")
         CMAKE_BUILD
         N2N_V2_BUILD
         SKIP_MULTICAST_PEERS_DISCOVERY
-        N2N_HAVE_AES
         GIT_RELEASE=\"2.8.2_r558_7e32ff0\"
         PACKAGE_VERSION=\"2.8.2_r558_7e32ff0\"
         PACKAGE_OSNAME=\"Android\"
