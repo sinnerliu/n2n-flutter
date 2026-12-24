@@ -137,14 +137,16 @@ jobs:
             Copy-Item "assets/icon/logo.ico" "windows/runner/resources/app_icon.ico" -Force
           }
           if (Test-Path "windows/runner/runner.exe.manifest") {
-            $manifest = Get-Content "windows/runner/runner.exe.manifest" -Raw
+            $manifestPath = (Resolve-Path "windows/runner/runner.exe.manifest").Path
+            $manifest = [System.IO.File]::ReadAllText($manifestPath, [System.Text.UTF8Encoding]::new($false))
             if ($manifest -match 'level="asInvoker"') {
               $manifest = $manifest -replace 'level="asInvoker"', 'level="requireAdministrator"'
             } elseif ($manifest -notmatch 'requestedExecutionLevel') {
               $uac = '<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>'
               $manifest = $manifest -replace '</assembly>', $uac
             }
-            Set-Content "windows/runner/runner.exe.manifest" -Value $manifest -Encoding UTF8
+            # mt.exe 不接受 UTF-8 BOM，必须以无 BOM UTF-8 写回
+            [System.IO.File]::WriteAllText($manifestPath, $manifest, [System.Text.UTF8Encoding]::new($false))
           }
 
       - name: 安装依赖并构建 Windows
