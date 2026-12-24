@@ -523,14 +523,17 @@ class _MetricsGrid extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              Text(
-                ipDisplay,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  ipDisplay,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
               const SizedBox(height: 6),
@@ -548,14 +551,19 @@ class _MetricsGrid extends StatelessWidget {
     ];
 
     if (isWide) {
-      return GridView.count(
-        crossAxisCount: 4,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        childAspectRatio: 1.55,
-        children: cards,
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Expanded(flex: 22, child: cards[0]),
+            const SizedBox(width: 12),
+            Expanded(flex: 18, child: cards[1]),
+            const SizedBox(width: 12),
+            Expanded(flex: 24, child: cards[2]),
+            const SizedBox(width: 12),
+            Expanded(flex: 36, child: cards[3]),
+          ],
+        ),
       );
     }
 
