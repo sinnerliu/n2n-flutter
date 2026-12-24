@@ -67,6 +67,7 @@ class DesktopProcessEngine implements N2nEngine {
   bool _isForeground = true;
   bool _stopping = false;
   bool _polling = false;
+  bool _loggedStatsSource = false;
   int _lastTxBytes = 0;
   int _lastRxBytes = 0;
   int? _baseTxBytes;
@@ -261,6 +262,7 @@ class DesktopProcessEngine implements N2nEngine {
     _lastRxChangeAt = null;
     _smoothTxRate = 0;
     _smoothRxRate = 0;
+    _loggedStatsSource = false;
     _netStatsReader.reset();
     _history.clear();
 
@@ -434,15 +436,29 @@ class DesktopProcessEngine implements N2nEngine {
         mgmtStats = parseTxRxBytes(raw);
       }
 
-      // 3. 合并统计：Windows TAP-Windows V9 驱动 dwInOctets 恒为 0，自动用管理端口 rx 补齐
+      // 3. 合并统计：上/下载分别取系统网卡与管理端口的较大值，防止单一数据源偏小或 TAP-Windows dwInOctets 恒为 0
+      final int mgmtTx = mgmtStats?[0] ?? 0;
+      final int mgmtRx = mgmtStats?[1] ?? 0;
       if (osSessionTx != null && osSessionRx != null) {
-        final int mergedTx =
-            osSessionTx > 0 ? osSessionTx : (mgmtStats?[0] ?? 0);
-        final int mergedRx =
-            osSessionRx > 0 ? osSessionRx : (mgmtStats?[1] ?? 0);
+        final int mergedTx = osSessionTx > mgmtTx ? osSessionTx : mgmtTx;
+        final int mergedRx = osSessionRx > mgmtRx ? osSessionRx : mgmtRx;
+        if (!_loggedStatsSource && (mergedTx > 0 || mergedRx > 0)) {
+          _loggedStatsSource = true;
+          _emitLog(
+            2,
+            '[统计诊断] os=($osSessionTx,$osSessionRx) mgmt=($mgmtTx,$mgmtRx) -> ($mergedTx,$mergedRx)',
+          );
+        }
         _emitTrafficSample(mergedTx, mergedRx);
       } else if (mgmtStats != null) {
-        _emitTrafficSample(mgmtStats[0], mgmtStats[1]);
+        if (!_loggedStatsSource && (mgmtTx > 0 || mgmtRx > 0)) {
+          _loggedStatsSource = true;
+          _emitLog(
+            2,
+            '[统计诊断] 未匹配虚拟网卡，使用 mgmt=($mgmtTx,$mgmtRx)',
+          );
+        }
+        _emitTrafficSample(mgmtTx, mgmtRx);
       }
     } catch (e) {
       _emitLog(1, '[DesktopEngine] 管理端口(${profile.managementPort})查询失败: $e');
@@ -454,20 +470,22 @@ class DesktopProcessEngine implements N2nEngine {
 
   void _emitTrafficSample(int txBytes, int rxBytes) {
     final DateTime now = DateTime.now();
+    // 会话内严格单调保护，避免双源误差导致瞬时回退归零
+    final int safeTx = txBytes >= _lastTxBytes ? txBytes : _lastTxBytes;
+    final int safeRx = rxBytes >= _lastRxBytes ? rxBytes : _lastRxBytes;
 
     // 针对 n2n6 管理端口量化跳变（0.1K / 0.1M），按真实跳变时间间隔计算并做轻量 EMA 平滑，
     // 避免持续流量在两次跳变之间反复归零形成锯齿。
     if (_lastTxChangeAt == null) {
       _lastTxChangeAt = now;
-      _lastTxBytes = txBytes;
-    } else if (txBytes != _lastTxBytes) {
+      _lastTxBytes = safeTx;
+    } else if (safeTx > _lastTxBytes) {
       final double dt = now.difference(_lastTxChangeAt!).inMilliseconds / 1000.0;
       if (dt > 0.2) {
-        final double rawTx =
-            txBytes > _lastTxBytes ? (txBytes - _lastTxBytes) / dt : 0;
+        final double rawTx = (safeTx - _lastTxBytes) / dt;
         _smoothTxRate = _smoothTxRate == 0 ? rawTx : (_smoothTxRate * 0.4 + rawTx * 0.6);
       }
-      _lastTxBytes = txBytes;
+      _lastTxBytes = safeTx;
       _lastTxChangeAt = now;
     } else {
       final double idleSec =
@@ -479,15 +497,14 @@ class DesktopProcessEngine implements N2nEngine {
 
     if (_lastRxChangeAt == null) {
       _lastRxChangeAt = now;
-      _lastRxBytes = rxBytes;
-    } else if (rxBytes != _lastRxBytes) {
+      _lastRxBytes = safeRx;
+    } else if (safeRx > _lastRxBytes) {
       final double dt = now.difference(_lastRxChangeAt!).inMilliseconds / 1000.0;
       if (dt > 0.2) {
-        final double rawRx =
-            rxBytes > _lastRxBytes ? (rxBytes - _lastRxBytes) / dt : 0;
+        final double rawRx = (safeRx - _lastRxBytes) / dt;
         _smoothRxRate = _smoothRxRate == 0 ? rawRx : (_smoothRxRate * 0.4 + rawRx * 0.6);
       }
-      _lastRxBytes = rxBytes;
+      _lastRxBytes = safeRx;
       _lastRxChangeAt = now;
     } else {
       final double idleSec =
@@ -510,8 +527,8 @@ class DesktopProcessEngine implements N2nEngine {
     if (!_statsController.isClosed) {
       _statsController.add(
         TrafficStats(
-          txBytes: txBytes,
-          rxBytes: rxBytes,
+          txBytes: safeTx,
+          rxBytes: safeRx,
           txBytesPerSec: _smoothTxRate,
           rxBytesPerSec: _smoothRxRate,
           history: List<TrafficPoint>.unmodifiable(_history),
