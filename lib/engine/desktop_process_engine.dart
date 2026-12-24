@@ -380,23 +380,23 @@ class DesktopProcessEngine implements N2nEngine {
 
     RawDatagramSocket? socket;
     try {
-      // 优先使用 1 字节精度的系统虚拟网卡实时统计（Windows GetIfEntry / Linux sysfs）
-      bool updatedByOs = false;
+      // 1. 读取系统虚拟网卡计数（Windows GetIfEntry / Linux sysfs）
+      int? osSessionTx;
+      int? osSessionRx;
       final List<int>? osStats =
           await _netStatsReader.readTxRxByIp(profile.ipv4);
       if (osStats != null) {
         _baseTxBytes ??= osStats[0];
         _baseRxBytes ??= osStats[1];
-        final int sessionTx = osStats[0] >= _baseTxBytes!
+        osSessionTx = osStats[0] >= _baseTxBytes!
             ? osStats[0] - _baseTxBytes!
             : osStats[0];
-        final int sessionRx = osStats[1] >= _baseRxBytes!
+        osSessionRx = osStats[1] >= _baseRxBytes!
             ? osStats[1] - _baseRxBytes!
             : osStats[1];
-        _emitTrafficSample(sessionTx, sessionRx);
-        updatedByOs = true;
       }
 
+      // 2. 查询本地管理端口（设备列表 + Tx/rx 兜底）
       socket = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
       final String command = profile.version == 'v2' ? '\n' : 'status\n';
       socket.send(
@@ -420,13 +420,23 @@ class DesktopProcessEngine implements N2nEngine {
       await sub.cancel();
 
       final String raw = buffer.toString();
+      List<int>? mgmtStats;
       if (raw.trim().isNotEmpty) {
         if (!_peersController.isClosed) {
           _peersController.add(parseMgmtOutput(raw, version: profile.version));
         }
-        if (!updatedByOs) {
-          _updateStatsFromMgmt(raw);
-        }
+        mgmtStats = parseTxRxBytes(raw);
+      }
+
+      // 3. 合并统计：Windows TAP-Windows V9 驱动 dwInOctets 恒为 0，自动用管理端口 rx 补齐
+      if (osSessionTx != null && osSessionRx != null) {
+        final int mergedTx =
+            osSessionTx > 0 ? osSessionTx : (mgmtStats?[0] ?? 0);
+        final int mergedRx =
+            osSessionRx > 0 ? osSessionRx : (mgmtStats?[1] ?? 0);
+        _emitTrafficSample(mergedTx, mergedRx);
+      } else if (mgmtStats != null) {
+        _emitTrafficSample(mgmtStats[0], mgmtStats[1]);
       }
     } catch (e) {
       _emitLog(1, '[DesktopEngine] 管理端口(${profile.managementPort})查询失败: $e');
@@ -434,14 +444,6 @@ class DesktopProcessEngine implements N2nEngine {
       socket?.close();
       _polling = false;
     }
-  }
-
-  void _updateStatsFromMgmt(String raw) {
-    final List<int>? parsed = parseTxRxBytes(raw);
-    if (parsed == null) {
-      return;
-    }
-    _emitTrafficSample(parsed[0], parsed[1]);
   }
 
   void _emitTrafficSample(int txBytes, int rxBytes) {
