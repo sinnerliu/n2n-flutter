@@ -75,7 +75,6 @@ if(EXISTS "${N2N_V2_SRC}/src/edge.c")
         _GNU_SOURCE
         CMAKE_BUILD
         N2N_V2_BUILD
-        SKIP_MULTICAST_PEERS_DISCOVERY
         GIT_RELEASE=\"2.8.2_r558_7e32ff0\"
         PACKAGE_VERSION=\"2.8.2_r558_7e32ff0\"
         PACKAGE_OSNAME=\"Android\"
