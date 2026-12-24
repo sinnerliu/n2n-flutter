@@ -51,6 +51,7 @@ class DesktopTrayController with WindowListener, TrayListener {
   final void Function(bool isVisible)? onVisibilityChanged;
 
   bool _initialized = false;
+  bool _trayReady = false;
   bool _exiting = false;
 
   Future<void> init() async {
@@ -60,9 +61,11 @@ class DesktopTrayController with WindowListener, TrayListener {
     _initialized = true;
     try {
       windowManager.addListener(this);
-      trayManager.addListener(this);
       await windowManager.setPreventClose(true);
+    } catch (_) {}
 
+    try {
+      trayManager.addListener(this);
       final String iconPath = Platform.isWindows
           ? 'assets/icon/logo.ico'
           : 'assets/icon/logo.png';
@@ -77,8 +80,10 @@ class DesktopTrayController with WindowListener, TrayListener {
           ],
         ),
       );
+      _trayReady = true;
     } catch (_) {
       // 个别 Linux 桌面环境缺少托盘指示器时不阻塞主程序
+      _trayReady = false;
     }
   }
 
@@ -88,7 +93,9 @@ class DesktopTrayController with WindowListener, TrayListener {
     }
     try {
       await windowManager.show();
-      await windowManager.restore();
+      if (await windowManager.isMinimized()) {
+        await windowManager.restore();
+      }
       await windowManager.focus();
       onVisibilityChanged?.call(true);
     } catch (_) {}
@@ -99,7 +106,12 @@ class DesktopTrayController with WindowListener, TrayListener {
       return;
     }
     try {
-      await windowManager.hide();
+      if (_trayReady) {
+        await windowManager.hide();
+      } else {
+        // 无系统托盘时退化为最小化，防止窗口无法找回且不退出程序
+        await windowManager.minimize();
+      }
       onVisibilityChanged?.call(false);
     } catch (_) {}
   }
