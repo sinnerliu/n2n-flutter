@@ -136,6 +136,16 @@ jobs:
           if (Test-Path "assets/icon/logo.ico") {
             Copy-Item "assets/icon/logo.ico" "windows/runner/resources/app_icon.ico" -Force
           }
+          if (Test-Path "windows/runner/runner.exe.manifest") {
+            $manifest = Get-Content "windows/runner/runner.exe.manifest" -Raw
+            if ($manifest -match 'level="asInvoker"') {
+              $manifest = $manifest -replace 'level="asInvoker"', 'level="requireAdministrator"'
+            } elseif ($manifest -notmatch 'requestedExecutionLevel') {
+              $uac = '<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>'
+              $manifest = $manifest -replace '</assembly>', $uac
+            }
+            Set-Content "windows/runner/runner.exe.manifest" -Value $manifest -Encoding UTF8
+          }
 
       - name: 安装依赖并构建 Windows
         run: |
