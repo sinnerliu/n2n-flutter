@@ -79,7 +79,10 @@ class DevicesPage extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
             if (mgmt.supernodes.isNotEmpty) ...<Widget>[
-              _SupernodesCard(supernodes: mgmt.supernodes),
+              _SupernodesCard(
+                supernodes: mgmt.supernodes,
+                isV2: profile.version == 'v2',
+              ),
               const SizedBox(height: 12),
             ],
             if (mgmt.peers.isEmpty)
@@ -146,9 +149,13 @@ class DevicesPage extends ConsumerWidget {
 }
 
 class _SupernodesCard extends StatelessWidget {
-  const _SupernodesCard({required this.supernodes});
+  const _SupernodesCard({
+    required this.supernodes,
+    required this.isV2,
+  });
 
   final List<SupernodeItem> supernodes;
+  final bool isV2;
 
   @override
   Widget build(BuildContext context) {
@@ -171,9 +178,9 @@ class _SupernodesCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Text(
-            '中心节点 / 兄弟节点',
-            style: TextStyle(
+          Text(
+            isV2 ? '中心节点' : '中心节点 / 兄弟节点',
+            style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: AppColors.textPrimary,
@@ -211,12 +218,12 @@ class _SupernodesCard extends StatelessWidget {
                           textColor: AppColors.greenText,
                         )
                       else
-                        const _StatusPill(
-                          label: '兄弟/备用',
+                        _StatusPill(
+                          label: isV2 ? '备用' : '兄弟/备用',
                           bgColor: AppColors.primaryBlueSoft,
                           textColor: AppColors.primaryBlue,
                         ),
-                      if (sn.hasBrother) ...<Widget>[
+                      if (!isV2 && sn.hasBrother) ...<Widget>[
                         const SizedBox(width: 6),
                         const _StatusPill(
                           label: '-b',
