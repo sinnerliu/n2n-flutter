@@ -78,6 +78,33 @@ jobs:
             cp -r /tmp/n2n_tpl/android ./android
             rm -rf /tmp/n2n_tpl
           fi
+          # 注入阶段 3a Android VpnService Kotlin 代码与 Manifest 声明
+          mkdir -p android/app/src/main/kotlin/com/n2nbox/n2n_flutter
+          cp -r native/android/kotlin/com/n2nbox/n2n_flutter/*.kt android/app/src/main/kotlin/com/n2nbox/n2n_flutter/
+          python3 -c "
+          p = 'android/app/src/main/AndroidManifest.xml'
+          txt = open(p, 'r', encoding='utf-8').read()
+          perms = '''    <uses-permission android:name=\"android.permission.INTERNET\"/>
+              <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>
+              <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_SPECIAL_USE\"/>
+              <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>
+          '''
+          if 'FOREGROUND_SERVICE' not in txt:
+              txt = txt.replace('<application', perms + '    <application', 1)
+          svc = '''        <service
+                      android:name=\".N2nVpnService\"
+                      android:exported=\"false\"
+                      android:foregroundServiceType=\"specialUse\"
+                      android:permission=\"android.permission.BIND_VPN_SERVICE\">
+                      <intent-filter>
+                          <action android:name=\"android.net.VpnService\"/>
+                      </intent-filter>
+                  </service>
+              </application>'''
+          if 'N2nVpnService' not in txt:
+              txt = txt.replace('</application>', svc, 1)
+          open(p, 'w', encoding='utf-8').write(txt)
+          "
           python3 -m pip install -q --break-system-packages pillow || python3 -m pip install -q pillow
           python3 -c "
           import os

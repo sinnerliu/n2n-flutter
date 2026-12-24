@@ -1,25 +1,34 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models/n2n_profile.dart';
 import '../core/models/peer_info.dart';
 import '../core/models/traffic_stats.dart';
 import '../core/storage/profile_store.dart';
+import '../engine/android_vpn_engine.dart';
 import '../engine/desktop_process_engine.dart';
 import '../engine/mock_n2n_engine.dart';
 import '../engine/n2n_engine.dart';
 import '../platform/desktop_tray.dart';
 
 /// 引擎 Provider：
-/// 桌面端若检测到内置 `bin/edge_v26` 或 `bin/edge_v2` 二进制则自动启用真实内核引擎；
-/// 否则平滑回退到 MockN2nEngine 方便界面联调与预览。
+/// - Android：启用 AndroidVpnEngine（VpnService + 双内核 .so 桥接）
+/// - 桌面端：检测到内置 `bin/edge_v26` 或 `bin/edge_v2` 二进制时启用 DesktopProcessEngine
+/// - 其他情况：回退 MockN2nEngine 方便界面联调与预览
 final Provider<N2nEngine> n2nEngineProvider = Provider<N2nEngine>((Ref ref) {
-  final bool hasDesktopBinary = isDesktopPlatform &&
+  final N2nEngine engine;
+  if (!kIsWeb && Platform.isAndroid) {
+    engine = AndroidVpnEngine();
+  } else if (isDesktopPlatform &&
       (resolveDesktopEdgeBinary('v26') != null ||
-          resolveDesktopEdgeBinary('v2') != null);
-  final N2nEngine engine =
-      hasDesktopBinary ? DesktopProcessEngine() : MockN2nEngine();
+          resolveDesktopEdgeBinary('v2') != null)) {
+    engine = DesktopProcessEngine();
+  } else {
+    engine = MockN2nEngine();
+  }
   ref.onDispose(engine.dispose);
   return engine;
 });
