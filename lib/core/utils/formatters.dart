@@ -1,6 +1,9 @@
-/// 字节数格式化（例如 562 B / 1.2 KB / 3.4 MB）
+/// 自动切换到易读的流量单位（B / KB / MB / GB / TB）
+/// - < 10：最多 2 位小数（去掉尾随零）
+/// - 10 ~ 100：最多 1 位小数（去掉尾随零）
+/// - >= 100：整数
 String formatBytes(num bytes) {
-  if (bytes < 0) {
+  if (!bytes.isFinite || bytes <= 0) {
     return '0 B';
   }
   const List<String> units = <String>['B', 'KB', 'MB', 'GB', 'TB'];
@@ -13,10 +16,16 @@ String formatBytes(num bytes) {
   if (unitIndex == 0) {
     return '${value.round()} B';
   }
-  return '${value.toStringAsFixed(value >= 100 ? 0 : 1)} ${units[unitIndex]}';
+
+  final int digits = value >= 100 ? 0 : (value >= 10 ? 1 : 2);
+  String numStr = value.toStringAsFixed(digits);
+  if (digits > 0 && numStr.contains('.')) {
+    numStr = numStr.replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+  return '$numStr ${units[unitIndex]}';
 }
 
-/// 速率格式化（例如 0 B/s / 18.4 KB/s）
+/// 自动切换到易读的速率单位（B/s / KB/s / MB/s / GB/s / TB/s）
 String formatSpeed(double bytesPerSec) {
   return '${formatBytes(bytesPerSec)}/s';
 }
