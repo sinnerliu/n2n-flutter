@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/models/n2n_profile.dart';
 import '../../core/theme/app_theme.dart';
 
-/// 配置新增/编辑弹窗，分组清晰留白充足，并根据 v26 / v2 动态调整文案与专有字段
+/// 配置新增/编辑弹窗：采用“标签独立在输入框上方”的清爽布局，避免浮动标签压在边框上
 Future<N2nProfile?> showProfileEditorDialog(
   BuildContext context, {
   required N2nProfile initial,
@@ -184,7 +184,7 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
           children: <Widget>[
             // 顶部标题栏
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 20, 14),
+              padding: const EdgeInsets.fromLTRB(24, 18, 16, 14),
               child: Row(
                 children: <Widget>[
                   Text(
@@ -228,11 +228,11 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
               ),
             ),
             const Divider(height: 1),
-            // 中间滚动表单区（顶部留出足够间距，防止浮动标签被裁切）
+            // 中间滚动表单区
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: maxBodyHeight),
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+                padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -240,20 +240,21 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                     children: <Widget>[
                       const _SectionTitle('基本信息'),
                       const SizedBox(height: 12),
-                      _buildField(
+                      _buildTextField(
                         controller: _nameCtrl,
                         label: '配置名称',
+                        hint: '例如：办公室 / 家里',
                         validator: (String? v) =>
                             (v == null || v.trim().isEmpty) ? '请输入配置名称' : null,
                       ),
                       const SizedBox(height: 14),
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Expanded(
-                            child: DropdownButtonFormField<String>(
+                            child: _buildDropdown<String>(
+                              label: '内核版本',
                               value: _version,
-                              isExpanded: true,
-                              decoration: _inputDecoration('内核版本'),
                               items: const <DropdownMenuItem<String>>[
                                 DropdownMenuItem<String>(
                                   value: 'v26',
@@ -273,10 +274,9 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                           ),
                           const SizedBox(width: 14),
                           Expanded(
-                            child: DropdownButtonFormField<String>(
+                            child: _buildDropdown<String>(
+                              label: '加密方式',
                               value: _cipher,
-                              isExpanded: true,
-                              decoration: _inputDecoration('加密方式'),
                               items: kCipherOptions
                                   .map(
                                     (CipherOption opt) =>
@@ -296,26 +296,30 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      _buildField(
+                      _buildTextField(
                         controller: _snCtrl,
-                        label: '中心节点 (host:port)',
+                        label: '中心节点',
+                        hint: 'host:port，例如 sn.example.com:7654',
                         validator: (String? v) =>
                             (v == null || v.trim().isEmpty)
                                 ? '请输入中心节点地址'
                                 : null,
                       ),
                       const SizedBox(height: 14),
-                      _buildField(
+                      _buildTextField(
                         controller: _sn2Ctrl,
                         label: isV2 ? '备用中心节点（可选）' : '备用 / 兄弟节点（可选）',
+                        hint: 'host:port',
                       ),
                       const SizedBox(height: 14),
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Expanded(
-                            child: _buildField(
+                            child: _buildTextField(
                               controller: _communityCtrl,
                               label: '组名 (community)',
+                              hint: 'mynetwork',
                               validator: (String? v) =>
                                   (v == null || v.trim().isEmpty)
                                       ? '请输入组名'
@@ -324,9 +328,10 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                           ),
                           const SizedBox(width: 14),
                           Expanded(
-                            child: _buildField(
+                            child: _buildTextField(
                               controller: _keyCtrl,
                               label: '加密密钥 (-k)',
+                              hint: '留空则不设置密钥',
                               obscureText: true,
                             ),
                           ),
@@ -336,48 +341,56 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                       const _SectionTitle('虚拟网络'),
                       const SizedBox(height: 12),
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Expanded(
-                            child: _buildField(
+                            child: _buildTextField(
                               controller: _ipv4Ctrl,
                               label: '虚拟 IPv4',
+                              hint: '192.168.254.10',
                             ),
                           ),
                           const SizedBox(width: 14),
                           Expanded(
-                            child: _buildField(
+                            child: _buildTextField(
                               controller: _netmaskCtrl,
                               label: '子网掩码',
+                              hint: '255.255.255.0',
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 14),
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Expanded(
-                            child: _buildField(
+                            child: _buildTextField(
                               controller: _gw4Ctrl,
                               label: '默认 IPv4 网关',
+                              hint: '192.168.254.1',
                             ),
                           ),
                           const SizedBox(width: 14),
                           Expanded(
-                            child: _buildField(
+                            child: _buildTextField(
                               controller: _dnsCtrl,
                               label: 'DNS 服务器（可选）',
+                              hint: '如 223.5.5.5',
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 14),
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Expanded(
                             flex: 2,
-                            child: _buildField(
+                            child: _buildTextField(
                               controller: _macCtrl,
                               label: '固定 MAC',
+                              hint: '02:xx:xx:xx:xx:xx',
                               suffixIcon: IconButton(
                                 tooltip: '随机生成 MAC',
                                 icon: const Icon(Icons.casino_outlined, size: 18),
@@ -389,9 +402,10 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                           ),
                           const SizedBox(width: 14),
                           Expanded(
-                            child: _buildField(
+                            child: _buildTextField(
                               controller: _mtuCtrl,
                               label: 'MTU',
+                              hint: '1290',
                               keyboardType: TextInputType.number,
                             ),
                           ),
@@ -399,20 +413,21 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                       ),
                       const SizedBox(height: 14),
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Expanded(
-                            child: _buildField(
+                            child: _buildTextField(
                               controller: _portCtrl,
                               label: '本地端口 (0 为随机)',
+                              hint: '0',
                               keyboardType: TextInputType.number,
                             ),
                           ),
                           const SizedBox(width: 14),
                           Expanded(
-                            child: DropdownButtonFormField<int>(
+                            child: _buildDropdown<int>(
+                              label: '日志等级',
                               value: _traceLevel,
-                              isExpanded: true,
-                              decoration: _inputDecoration('日志等级'),
                               items: kTraceLevelOptions
                                   .map(
                                     (TraceLevelOption opt) =>
@@ -436,30 +451,33 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                       const SizedBox(height: 12),
                       if (!isV2) ...<Widget>[
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Expanded(
-                              child: _buildField(
+                              child: _buildTextField(
                                 controller: _ipv6Ctrl,
-                                label: '虚拟 IPv6（如 fd00::10/64）',
+                                label: '虚拟 IPv6（可选）',
+                                hint: 'fd00::10/64',
                               ),
                             ),
                             const SizedBox(width: 14),
                             Expanded(
-                              child: _buildField(
+                              child: _buildTextField(
                                 controller: _gw6Ctrl,
-                                label: '默认 IPv6 网关',
+                                label: '默认 IPv6 网关（可选）',
+                                hint: 'fd00::1',
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 14),
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Expanded(
-                              child: DropdownButtonFormField<int>(
+                              child: _buildDropdown<int>(
+                                label: '外层 IP 族',
                                 value: _ipFamily,
-                                isExpanded: true,
-                                decoration: _inputDecoration('外层 IP 族'),
                                 items: const <DropdownMenuItem<int>>[
                                   DropdownMenuItem<int>(
                                     value: 0,
@@ -483,10 +501,9 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                             ),
                             const SizedBox(width: 14),
                             Expanded(
-                              child: DropdownButtonFormField<int>(
+                              child: _buildDropdown<int>(
+                                label: '中继姿态 (-Z)',
                                 value: _relayStance,
-                                isExpanded: true,
-                                decoration: _inputDecoration('中继姿态 (-Z)'),
                                 items: kRelayStanceOptions
                                     .map(
                                       (RelayStanceOption opt) =>
@@ -506,13 +523,15 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        _buildField(
+                        _buildTextField(
                           controller: _tokenCtrl,
-                          label: '认证令牌 (-T，最长 32 位 ASCII)',
+                          label: '认证令牌 (-T)',
+                          hint: '可选，最长 32 位 ASCII',
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
+                          dense: true,
                           title: const Text('WebSocket 中继模式 (-w)'),
                           value: _enableWebSocket,
                           onChanged: (bool v) =>
@@ -520,6 +539,7 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                         ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
+                          dense: true,
                           title: const Text('游戏模式主动探测 (-G)'),
                           value: _enableGamingMode,
                           onChanged: (bool v) =>
@@ -528,6 +548,7 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                       ] else ...<Widget>[
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
+                          dense: true,
                           title: const Text('报头加密 (-H)'),
                           value: _headerEncryption,
                           onChanged: (bool v) =>
@@ -535,17 +556,19 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                         ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
+                          dense: true,
                           title: const Text('LZO 压缩 (-z1)'),
                           value: _enableCompress,
                           onChanged: (bool v) =>
                               setState(() => _enableCompress = v),
                         ),
                       ],
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 18),
                       const _SectionTitle('路由与高级'),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 8),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
+                        dense: true,
                         title: const Text('启用包转发路由 (-r)'),
                         value: _enableRouting,
                         onChanged: (bool v) =>
@@ -553,6 +576,7 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
+                        dense: true,
                         title: const Text('启用组播 (-E)'),
                         value: _enableMulticast,
                         onChanged: (bool v) =>
@@ -560,15 +584,17 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
+                        dense: true,
                         title: const Text('接管默认路由（全局代理）'),
                         value: _enableDefaultRoute,
                         onChanged: (bool v) =>
                             setState(() => _enableDefaultRoute = v),
                       ),
                       const SizedBox(height: 10),
-                      _buildField(
+                      _buildTextField(
                         controller: _routesCtrl,
-                        label: '自定义路由（每行 CIDR 或 CIDR via 网关）',
+                        label: '自定义路由',
+                        hint: '每行一条：CIDR 或 CIDR via 网关',
                         maxLines: 3,
                       ),
                     ],
@@ -611,30 +637,87 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
     );
   }
 
-  InputDecoration _inputDecoration(String label, {Widget? suffixIcon}) {
+  InputDecoration _inputDecoration({String? hint, Widget? suffixIcon}) {
     return InputDecoration(
-      labelText: label,
+      hintText: hint,
+      hintStyle: const TextStyle(
+        fontSize: 13.5,
+        color: Color(0xFF98A2B3),
+      ),
       suffixIcon: suffixIcon,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      isDense: true,
     );
   }
 
-  Widget _buildField({
+  Widget _buildTextField({
     required TextEditingController controller,
     required String label,
+    String? hint,
     bool obscureText = false,
     TextInputType? keyboardType,
     int maxLines = 1,
     Widget? suffixIcon,
     String? Function(String?)? validator,
   }) {
-    return TextFormField(
-      controller: controller,
-      obscureText: obscureText,
-      keyboardType: keyboardType,
-      maxLines: maxLines,
-      validator: validator,
-      decoration: _inputDecoration(label, suffixIcon: suffixIcon),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _FieldLabel(label),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: controller,
+          obscureText: obscureText,
+          keyboardType: keyboardType,
+          maxLines: maxLines,
+          validator: validator,
+          style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+          decoration: _inputDecoration(hint: hint, suffixIcon: suffixIcon),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDropdown<T>({
+    required String label,
+    required T value,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?> onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _FieldLabel(label),
+        const SizedBox(height: 6),
+        DropdownButtonFormField<T>(
+          value: value,
+          isExpanded: true,
+          style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+          decoration: _inputDecoration(),
+          items: items,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+}
+
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+        color: AppColors.textSecondary,
+      ),
     );
   }
 }
@@ -649,7 +732,7 @@ class _SectionTitle extends StatelessWidget {
     return Text(
       text,
       style: const TextStyle(
-        fontSize: 13,
+        fontSize: 13.5,
         fontWeight: FontWeight.w700,
         color: AppColors.primaryBlue,
       ),
