@@ -169,11 +169,11 @@ jobs:
             }
           }
 
-          @"
-将对应版本的 n2n 内核可执行文件放在本目录即可被 n2nbox 自动识别：
-- edge_v26.exe  (v26 / n2n6 内核)
-- edge_v2.exe   (v2 / cnn2n v2.8.2 内核)
-"@ | Set-Content -Path "$outDir/README.txt" -Encoding UTF8
+          @(
+            "将对应版本的 n2n 内核可执行文件放在本目录即可被 n2nbox 自动识别：",
+            "- edge_v26.exe  (v26 / n2n6 内核)",
+            "- edge_v2.exe   (v2 / cnn2n v2.8.2 内核)"
+          ) | Set-Content -Path "$outDir/README.txt" -Encoding UTF8
 
           Get-ChildItem -Path $outDir
 
