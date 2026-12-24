@@ -26,6 +26,7 @@ build_one() {
     echo "==> 使用 CMake 构建 ${name} (${ref})"
     cmake -S "${src}" -B "${build}" \
       -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
       -DN2N_OPTION_USE_OPENSSL=OFF \
       -DN2N_OPTION_USE_ZSTD=OFF
     cmake --build "${build}" --target edge -j

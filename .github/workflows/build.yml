@@ -134,7 +134,11 @@ jobs:
             git clone --depth 1 --branch $item.Ref $item.Repo $src
             if (Test-Path "$src/CMakeLists.txt") {
               Write-Host "==> 使用 CMake 构建 $($item.Name) ($($item.Ref))"
-              cmake -S $src -B $bld -A x64 -DN2N_OPTION_USE_OPENSSL=OFF -DN2N_OPTION_USE_ZSTD=OFF
+              cmake -S $src -B $bld -A x64 `
+                -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
+                -DCMAKE_C_FLAGS="/DWIN32 /D_WIN32" `
+                -DN2N_OPTION_USE_OPENSSL=OFF `
+                -DN2N_OPTION_USE_ZSTD=OFF
               cmake --build $bld --config Release --target edge
               $exe = Get-ChildItem -Path $bld -Recurse -Filter "edge.exe" | Select-Object -First 1
               if ($exe) {
