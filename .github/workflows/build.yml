@@ -116,6 +116,11 @@ jobs:
                   src.resize((sz, sz), Image.Resampling.LANCZOS).save(p, 'PNG')
           "
 
+      - name: 编译 Android 双内核 .so (arm64-v8a / armeabi-v7a)
+        run: |
+          chmod +x scripts/build_android_ndk.sh
+          bash scripts/build_android_ndk.sh android/app/src/main/jniLibs
+
       - name: 安装依赖并构建 APK
         run: |
           flutter pub get
