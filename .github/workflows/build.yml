@@ -209,6 +209,7 @@ jobs:
   build_macos:
     name: 构建 macOS
     needs: analyze_and_test
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - name: 检出仓库代码
