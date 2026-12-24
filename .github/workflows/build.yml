@@ -136,17 +136,10 @@ jobs:
           if (Test-Path "assets/icon/logo.ico") {
             Copy-Item "assets/icon/logo.ico" "windows/runner/resources/app_icon.ico" -Force
           }
-          if (Test-Path "windows/runner/runner.exe.manifest") {
-            $manifestPath = (Resolve-Path "windows/runner/runner.exe.manifest").Path
-            $manifest = [System.IO.File]::ReadAllText($manifestPath, [System.Text.UTF8Encoding]::new($false))
-            if ($manifest -match 'level="asInvoker"') {
-              $manifest = $manifest -replace 'level="asInvoker"', 'level="requireAdministrator"'
-            } elseif ($manifest -notmatch 'requestedExecutionLevel') {
-              $uac = '<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>'
-              $manifest = $manifest -replace '</assembly>', $uac
-            }
-            # mt.exe 不接受 UTF-8 BOM，必须以无 BOM UTF-8 写回
-            [System.IO.File]::WriteAllText($manifestPath, $manifest, [System.Text.UTF8Encoding]::new($false))
+          if (Test-Path "windows/runner/CMakeLists.txt") {
+            # 使用 MSVC 标准链接选项原生注入 UAC 管理员权限，避免手工修改 manifest 触发 mt.exe LNK1327
+            Add-Content -Path "windows/runner/CMakeLists.txt" -Value ''
+            Add-Content -Path "windows/runner/CMakeLists.txt" -Value 'target_link_options(${BINARY_NAME} PRIVATE "/MANIFESTUAC:level=''requireAdministrator'' uiAccess=''false''")'
           }
 
       - name: 安装依赖并构建 Windows
