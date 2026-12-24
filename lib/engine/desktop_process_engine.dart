@@ -192,15 +192,46 @@ class DesktopProcessEngine implements N2nEngine {
     return args;
   }
 
-  /// 解析管理端口 `Tx/rx:` 统计行（示例：`Tx/rx: 1234/5678`）
+  /// 解析带单位缩写或纯数字的字节字符串（对齐 n2n6 fmt_bytes：0 / 562B / 1.2K / 3.4M / 1.1G / 2T）
+  static int? _parseHumanBytes(String input) {
+    final String s = input.trim();
+    final RegExp re = RegExp(r'^(\d+(?:\.\d+)?)\s*([BKMGT]i?B?)?$', caseSensitive: false);
+    final Match? m = re.firstMatch(s);
+    if (m == null) {
+      return null;
+    }
+    final double? value = double.tryParse(m.group(1) ?? '');
+    if (value == null) {
+      return null;
+    }
+    final String unit = (m.group(2) ?? '').toUpperCase();
+    double multiplier = 1;
+    if (unit.startsWith('K')) {
+      multiplier = 1024;
+    } else if (unit.startsWith('M')) {
+      multiplier = 1024 * 1024;
+    } else if (unit.startsWith('G')) {
+      multiplier = 1024 * 1024 * 1024;
+    } else if (unit.startsWith('T')) {
+      multiplier = 1024 * 1024 * 1024 * 1024;
+    }
+    return (value * multiplier).round();
+  }
+
+  /// 解析管理端口 `Tx/rx:` 统计行：
+  /// - n2n6 格式：`Tx/rx: total 1.2K/3.4M | psp 512B/1.1K | p2p 700B/3.4M`
+  /// - 兼容纯数字：`Tx/rx: 1234/5678`
   static List<int>? parseTxRxBytes(String raw) {
-    final RegExp re = RegExp(r'Tx/rx:\s*(\d+)\s*/\s*(\d+)', caseSensitive: false);
+    final RegExp re = RegExp(
+      r'Tx/rx:\s*(?:total\s+)?([0-9.]+\s*[BKMGT]?i?B?)\s*/\s*([0-9.]+\s*[BKMGT]?i?B?)',
+      caseSensitive: false,
+    );
     final Match? m = re.firstMatch(raw);
     if (m == null) {
       return null;
     }
-    final int? tx = int.tryParse(m.group(1) ?? '');
-    final int? rx = int.tryParse(m.group(2) ?? '');
+    final int? tx = _parseHumanBytes(m.group(1) ?? '');
+    final int? rx = _parseHumanBytes(m.group(2) ?? '');
     if (tx == null || rx == null) {
       return null;
     }
@@ -428,7 +459,7 @@ class DesktopProcessEngine implements N2nEngine {
     if (!_isForeground) {
       return;
     }
-    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+    _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       refreshPeers();
     });
   }

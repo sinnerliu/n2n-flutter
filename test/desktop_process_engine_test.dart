@@ -56,12 +56,29 @@ void main() {
       expect(args.contains('-z1'), isTrue);
     });
 
-    test('解析管理端口 Tx/rx 统计行', () {
-      const String raw = 'community: demo\nTx/rx: 12345/67890\n';
-      final List<int>? result = DesktopProcessEngine.parseTxRxBytes(raw);
-      expect(result, isNotNull);
-      expect(result![0], 12345);
-      expect(result[1], 67890);
+    test('解析管理端口 Tx/rx 统计行（兼容 n2n6 带 total 与单位缩写格式）', () {
+      expect(
+        DesktopProcessEngine.parseTxRxBytes('community: demo\nTx/rx: 12345/67890\n'),
+        <int>[12345, 67890],
+      );
+      expect(
+        DesktopProcessEngine.parseTxRxBytes(
+          'Tx/rx: total 562B/84B | psp 562B/84B | p2p 0/0\n',
+        ),
+        <int>[562, 84],
+      );
+      expect(
+        DesktopProcessEngine.parseTxRxBytes(
+          'Tx/rx: total 1.5K/2M | psp 0/0 | p2p 1.5K/2M\n',
+        ),
+        <int>[1536, 2097152],
+      );
+      expect(
+        DesktopProcessEngine.parseTxRxBytes(
+          'Tx/rx: total 0/0 | psp 0/0 | p2p 0/0\n',
+        ),
+        <int>[0, 0],
+      );
     });
   });
 }
