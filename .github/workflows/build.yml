@@ -129,52 +129,16 @@ jobs:
           flutter pub get
           flutter build windows --release
 
-      - name: 编译并打包双内核 (Windows x64)
+      - name: 准备外置内核目录 (Windows x64)
         shell: pwsh
         run: |
           $outDir = "build/windows/x64/runner/Release/bin"
-          New-Item -ItemType Directory -Force -Path $outDir, "third_party" | Out-Null
-
-          foreach ($item in @(
-            @{ Name = "v26"; Repo = $env:N2N_V26_REPO; Ref = $env:N2N_V26_REF; Required = $true },
-            @{ Name = "v2";  Repo = $env:N2N_V2_REPO;  Ref = $env:N2N_V2_REF;  Required = $false }
-          )) {
-            $src = "third_party/$($item.Name)"
-            $bld = "third_party/build_$($item.Name)"
-            git clone --depth 1 --branch $item.Ref $item.Repo $src
-            if (Test-Path "$src/CMakeLists.txt") {
-              if ($item.Name -eq "v2" -and (Test-Path "$src/win32/n2n_win32.h")) {
-                # cnn2n v2.8.2 在 MSVC 下存在头文件顺序问题，尝试修补后构建；失败不中断打包
-                (Get-Content "$src/win32/n2n_win32.h") -replace '\bn2n_mac_t(\s+)(\w+);', 'unsigned char$1$2[6];' | Set-Content "$src/win32/n2n_win32.h"
-              }
-              Write-Host "==> 使用 CMake 构建 $($item.Name) ($($item.Ref))"
-              cmake -S $src -B $bld -A x64 `
-                "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" `
-                "-DCMAKE_C_FLAGS=/DWIN32 /D_WIN32" `
-                "-DN2N_OPTION_USE_OPENSSL=OFF" `
-                "-DN2N_OPTION_USE_ZSTD=OFF"
-              if ($LASTEXITCODE -eq 0) {
-                cmake --build $bld --config Release --target edge
-              }
-              $exe = Get-ChildItem -Path $bld -Recurse -Filter "edge.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-              if ($exe) {
-                Copy-Item $exe.FullName "$outDir/edge_$($item.Name).exe" -Force
-                Write-Host "==> 已产出 $outDir/edge_$($item.Name).exe"
-              } elseif ($item.Required) {
-                Write-Error "未能构建必需内核 edge_$($item.Name).exe"
-                exit 1
-              } else {
-                Write-Host "::warning::edge_$($item.Name).exe 未自动编译成功，可将现有二进制手动放入 Release/bin/edge_$($item.Name).exe"
-              }
-            }
-          }
-
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
           @(
             "将对应版本的 n2n 内核可执行文件放在本目录即可被 n2nbox 自动识别：",
             "- edge_v26.exe  (v26 / n2n6 内核)",
             "- edge_v2.exe   (v2 / cnn2n v2.8.2 内核)"
           ) | Set-Content -Path "$outDir/README.txt" -Encoding UTF8
-
           Get-ChildItem -Path $outDir
 
       - name: 上传 Windows 产物
