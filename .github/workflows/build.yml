@@ -82,7 +82,17 @@ jobs:
       - name: 安装依赖并构建 APK
         run: |
           flutter pub get
-          flutter build apk --release
+          for i in 1 2 3; do
+            echo "==> Android APK 构建尝试 #${i}"
+            if flutter build apk --release; then
+              exit 0
+            fi
+            if [ "${i}" -lt 3 ]; then
+              echo "构建失败（可能为 Maven Central 429 限流），等待 25 秒后重试..."
+              sleep 25
+            fi
+          done
+          exit 1
 
       - name: 上传 Android 产物
         uses: actions/upload-artifact@v4
@@ -133,12 +143,16 @@ jobs:
             $bld = "third_party/build_$($item.Name)"
             git clone --depth 1 --branch $item.Ref $item.Repo $src
             if (Test-Path "$src/CMakeLists.txt") {
+              if ($item.Name -eq "v2" -and (Test-Path "$src/win32/n2n_win32.h")) {
+                # 修复 cnn2n v2.8.2 在 MSVC 下 n2n_win32.h 先于 n2n_mac_t 定义导致的编译失败
+                (Get-Content "$src/win32/n2n_win32.h") -replace '\bn2n_mac_t(\s+)(\w+);', 'unsigned char$1$2[6];' | Set-Content "$src/win32/n2n_win32.h"
+              }
               Write-Host "==> 使用 CMake 构建 $($item.Name) ($($item.Ref))"
               cmake -S $src -B $bld -A x64 `
-                -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
-                -DCMAKE_C_FLAGS="/DWIN32 /D_WIN32" `
-                -DN2N_OPTION_USE_OPENSSL=OFF `
-                -DN2N_OPTION_USE_ZSTD=OFF
+                "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" `
+                "-DCMAKE_C_FLAGS=/DWIN32 /D_WIN32" `
+                "-DN2N_OPTION_USE_OPENSSL=OFF" `
+                "-DN2N_OPTION_USE_ZSTD=OFF"
               cmake --build $bld --config Release --target edge
               $exe = Get-ChildItem -Path $bld -Recurse -Filter "edge.exe" | Select-Object -First 1
               if ($exe) {
