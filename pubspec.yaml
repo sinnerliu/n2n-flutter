@@ -1,0 +1,28 @@
+name: n2n_flutter
+description: 轻量级 n2nbox 跨端客户端（Android / Windows / macOS / Linux），支持 n2n v26 与 v2 双内核。
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <3.6.0'
+  flutter: '>=3.22.0 <3.25.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  flutter_riverpod: ^2.5.1
+  fl_chart: ^0.68.0
+  shared_preferences: ^2.3.2
+  file_picker: ^8.1.2
+  path_provider: ^2.1.4
+  window_manager: ^0.4.2
+  tray_manager: ^0.2.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
