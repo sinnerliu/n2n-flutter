@@ -7,13 +7,23 @@ Future<void> showN2nAboutDialog(BuildContext context) {
     context: context,
     builder: (BuildContext dialogContext) {
       return AlertDialog(
-        title: const Text(
-          '关于 n2nbox',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
-          ),
+        title: Row(
+          children: <Widget>[
+            Image.asset(
+              'assets/icon/logo.png',
+              width: 28,
+              height: 28,
+            ),
+            const SizedBox(width: 8),
+            const Text(
+              '关于 n2nbox',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
         ),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),

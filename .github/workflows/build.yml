@@ -78,6 +78,16 @@ jobs:
             cp -r /tmp/n2n_tpl/android ./android
             rm -rf /tmp/n2n_tpl
           fi
+          python3 -m pip install -q pillow || true
+          python3 -c "
+          import os
+          from PIL import Image
+          src = Image.open('assets/icon/logo.png').convert('RGBA')
+          for d, sz in [('mipmap-mdpi',48),('mipmap-hdpi',72),('mipmap-xhdpi',96),('mipmap-xxhdpi',144),('mipmap-xxxhdpi',192)]:
+              p = f'android/app/src/main/res/{d}/ic_launcher.png'
+              if os.path.isdir(os.path.dirname(p)):
+                  src.resize((sz, sz), Image.Resampling.LANCZOS).save(p, 'PNG')
+          "
 
       - name: 安装依赖并构建 APK
         run: |
@@ -122,6 +132,9 @@ jobs:
             flutter create --platforms=windows --org com.n2nbox --project-name n2n_flutter "$env:RUNNER_TEMP\n2n_tpl"
             Copy-Item -Recurse "$env:RUNNER_TEMP\n2n_tpl\windows" ".\windows"
             Remove-Item -Recurse -Force "$env:RUNNER_TEMP\n2n_tpl"
+          }
+          if (Test-Path "assets/icon/logo.ico") {
+            Copy-Item "assets/icon/logo.ico" "windows/runner/resources/app_icon.ico" -Force
           }
 
       - name: 安装依赖并构建 Windows
@@ -215,6 +228,17 @@ jobs:
             cp -r /tmp/n2n_tpl/macos ./macos
             rm -rf /tmp/n2n_tpl
           fi
+          python3 -m pip install -q pillow || true
+          python3 -c "
+          import os
+          from PIL import Image
+          src = Image.open('assets/icon/logo.png').convert('RGBA')
+          base = 'macos/Runner/Assets.xcassets/AppIcon.appiconset'
+          for sz in [16, 32, 64, 128, 256, 512, 1024]:
+              p = f'{base}/app_icon_{sz}.png'
+              if os.path.isdir(base):
+                  src.resize((sz, sz), Image.Resampling.LANCZOS).save(p, 'PNG')
+          "
 
       - name: 安装依赖并构建 macOS
         run: |

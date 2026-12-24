@@ -253,17 +253,17 @@ class _DesktopSidebar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               children: <Widget>[
-                Icon(
-                  Icons.hub_rounded,
-                  color: AppColors.primaryBlue,
-                  size: 24,
+                Image.asset(
+                  'assets/icon/logo.png',
+                  width: 26,
+                  height: 26,
                 ),
-                SizedBox(width: 8),
-                Text(
+                const SizedBox(width: 8),
+                const Text(
                   'n2nbox',
                   style: TextStyle(
                     fontSize: 20,
